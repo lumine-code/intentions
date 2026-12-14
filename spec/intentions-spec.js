@@ -262,6 +262,7 @@ describe("intentions", () => {
       expect(selectedTitle(editor)).toBe("Fix 1");
       expect(selected).not.toHaveBeenCalled();
       lumine.commands.dispatch(editorView, "core:cancel");
+      await waitForFrames(() => !list.classList.contains("lumine-scrollport"), { frames: 30 });
       expect(overlay.querySelector(".lumine-scrollbar-overlay")).toBeNull();
       expect(list.classList.contains("lumine-scrollport")).toBeFalse();
     } finally {
