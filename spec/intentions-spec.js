@@ -199,7 +199,7 @@ describe("intentions", () => {
     expect(selected).not.toHaveBeenCalled();
   });
 
-  it("scrolls long action lists with the native wheel while Enter keeps the keyboard choice", async () => {
+  async function showLongList() {
     jasmine.useRealClock();
     const { ipcRenderer } = require("electron");
     const send = (event) => ipcRenderer.invoke("lumine:window", "sendInputEvent", event);
@@ -226,6 +226,51 @@ describe("intentions", () => {
     await mainModule.listManager.show(editor);
     const list = overlayItem(editor).querySelector("ol");
     await waitForFrames(() => list.clientHeight > 0 && list.scrollHeight > list.clientHeight);
+    return { list, selected, send };
+  }
+
+  it("keeps focus and selection while dragging and wheeling over the shared scrollbar", async () => {
+    const { list, selected, send } = await showLongList();
+    const overlay = overlayItem(editor);
+    overlay.style.setProperty("--scrollbar-color-editor-hover", "rgb(10, 20, 30)");
+    const selector =
+      ".lumine-scrollbar-overlay.is-gutter > .vertical.is-scrollable > .scrollbar-thumb";
+    await waitForFrames(() => overlay.querySelector(selector)?.getClientRects().length, {
+      frames: 30,
+      description: "the intentions scrollbar",
+    });
+    const thumb = overlay.querySelector(selector);
+    const rect = thumb.getBoundingClientRect();
+    const x = Math.round(rect.left + rect.width / 2);
+    const y = Math.round(rect.top + rect.height / 2);
+    const focused = document.activeElement;
+    lumine.commands.dispatch(editorView, "core:move-down");
+    try {
+      await send({ type: "mouseMove", x, y });
+      await waitForFrames(() => thumb.matches(":hover"), { frames: 30 });
+      expect(getComputedStyle(thumb).cursor).toBe("default");
+      expect(getComputedStyle(thumb).backgroundColor).toBe("rgb(10, 20, 30)");
+      await send({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
+      await send({ type: "mouseMove", x, y: y + 50, modifiers: ["leftButtonDown"] });
+      await send({ type: "mouseUp", x, y: y + 50, button: "left", clickCount: 1 });
+      await waitForFrames(() => list.scrollTop > 0, { frames: 30 });
+      const top = list.scrollTop;
+      await send({ type: "mouseWheel", x, y: y + 50, deltaX: 0, deltaY: -120 });
+      await waitForFrames(() => list.scrollTop > top, { frames: 30 });
+      expect(editorView.getScrollTop()).toBe(0);
+      expect(document.activeElement).toBe(focused);
+      expect(selectedTitle(editor)).toBe("Fix 1");
+      expect(selected).not.toHaveBeenCalled();
+      lumine.commands.dispatch(editorView, "core:cancel");
+      expect(overlay.querySelector(".lumine-scrollbar-overlay")).toBeNull();
+      expect(list.classList.contains("lumine-scrollport")).toBeFalse();
+    } finally {
+      await send({ type: "mouseMove", x: 1, y: 1 });
+    }
+  });
+
+  it("scrolls long action lists with the native wheel while Enter keeps the keyboard choice", async () => {
+    const { list, selected, send } = await showLongList();
     const rect = list.children[3].getBoundingClientRect();
     const point = { x: Math.round(rect.left + 20), y: Math.round(rect.top + rect.height / 2) };
     const focused = document.activeElement;
