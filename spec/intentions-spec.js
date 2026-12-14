@@ -1,5 +1,5 @@
 const path = require("path");
-const { CompositeDisposable, Icon } = require("lumine");
+const { CompositeDisposable, Disposable, Icon } = require("lumine");
 
 const packageRoot = path.join(__dirname, "..");
 
@@ -197,6 +197,105 @@ describe("intentions", () => {
     lumine.commands.dispatch(editorView, "core:cancel");
     expect(overlayDecorations(editor).length).toBe(0);
     expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("scrolls long action lists with the native wheel while Enter keeps the keyboard choice", async () => {
+    jasmine.useRealClock();
+    const { ipcRenderer } = require("electron");
+    const send = (event) => ipcRenderer.invoke("lumine:window", "sendInputEvent", event);
+    const selected = jasmine.createSpy("action");
+    addProvider({
+      getIntentions: () =>
+        Array.from({ length: 60 }, (_, index) => ({
+          title: `Fix ${index}`,
+          selected: () => selected(index),
+        })),
+    });
+    const workspace = lumine.workspace.getElement();
+    const previousStyle = workspace.style.cssText;
+    disposables.add(
+      new Disposable(() => {
+        workspace.style.cssText = previousStyle;
+      }),
+    );
+    workspace.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh";
+    editor.update({ smoothScrolling: false });
+    editor.setText("text\n".repeat(300));
+    editor.setCursorBufferPosition([0, 0]);
+    await waitForFrames(() => editorView.getScrollHeight() > editorView.clientHeight);
+    await mainModule.listManager.show(editor);
+    const list = overlayItem(editor).querySelector("ol");
+    await waitForFrames(() => list.clientHeight > 0 && list.scrollHeight > list.clientHeight);
+    const rect = list.children[3].getBoundingClientRect();
+    const point = { x: Math.round(rect.left + 20), y: Math.round(rect.top + rect.height / 2) };
+    const focused = document.activeElement;
+    try {
+      await send({ type: "mouseMove", ...point });
+      await waitForFrames(() => selectedTitle(editor) === "Fix 3", { frames: 30 });
+      lumine.commands.dispatch(editorView, "core:move-down");
+      expect(selectedTitle(editor)).toBe("Fix 4");
+      const wheel = jasmine.createSpy("native wheel");
+      list.addEventListener("wheel", wheel, { once: true });
+      await send({ type: "mouseWheel", ...point, deltaX: 0, deltaY: -180 });
+      await waitForFrames(
+        () => list.scrollTop > 0 && list.hasAttribute("data-scroll-hover-muted"),
+        { frames: 30 },
+      );
+      expect(wheel.calls.mostRecent().args[0].isTrusted).toBeTrue();
+      expect(list.scrollTop).toBeGreaterThan(0);
+      // Reaching the bottom must not hand the gesture to the editor either.
+      list.scrollTop = list.scrollHeight;
+      const boundary = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 180 });
+      list.lastElementChild.dispatchEvent(boundary);
+      expect(boundary.defaultPrevented).toBeFalse();
+      expect(editorView.getScrollTop()).toBe(0);
+      expect(overlayItem(editor)).toBe(list.parentElement);
+      expect(selectedTitle(editor)).toBe("Fix 4");
+      expect(document.activeElement).toBe(focused);
+      await send({ type: "keyDown", keyCode: "Enter" });
+      await send({ type: "keyUp", keyCode: "Enter" });
+      await waitForFrames(() => !mainModule.listManager.isActive(), { frames: 30 });
+      expect(selected).toHaveBeenCalledOnceWith(4);
+    } finally {
+      await send({ type: "mouseMove", x: 1, y: 1 });
+    }
+  });
+
+  it("allows explicit clicks but ignores retargeted mouse movement and touch drags", async () => {
+    const selected = jasmine.createSpy("action");
+    addProvider({
+      getIntentions: () => [
+        { title: "First", selected() {} },
+        { title: "Next", selected },
+      ],
+    });
+    await mainModule.listManager.show(editor);
+    const list = overlayItem(editor).querySelector("ol");
+    const next = list.children[1];
+    const reveal = spyOn(next, "scrollIntoView");
+    const move = (pointerType) =>
+      next.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType,
+          clientX: 40,
+          clientY: 72,
+        }),
+      );
+    list.setAttribute("data-scroll-hover-muted", "");
+    next.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    move("mouse");
+    expect(selectedTitle(editor)).toBe("First");
+    list.removeAttribute("data-scroll-hover-muted");
+    move("touch");
+    expect(selectedTitle(editor)).toBe("First");
+    move("mouse");
+    expect(selectedTitle(editor)).toBe("Next");
+    expect(reveal).not.toHaveBeenCalled();
+    lumine.commands.dispatch(editorView, "core:move-up");
+    list.setAttribute("data-scroll-hover-muted", "");
+    next.click();
+    expect(selected).toHaveBeenCalledTimes(1);
   });
 
   it("runs an intention on click without moving focus out of the editor", async () => {
