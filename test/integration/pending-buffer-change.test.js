@@ -76,6 +76,29 @@ describe("Intentions awaiting a provider while the buffer changes", () => {
     assert.equal(requested, false);
   });
 
+  it("discards a response for the previous cursor location", async () => {
+    show();
+    editor.setCursorBufferPosition([0, 5]);
+    finish([{ title: "Stale action", selected() {} }]);
+    await request;
+    assert.equal(overlays().length, 0);
+    assert.equal(main.listManager.isActive(), false);
+  });
+
+  it("closes actions when the editor changes path before confirmation", async (t) => {
+    const selected = t.mock.fn();
+    show();
+    finish([{ title: "Before rename", selected }]);
+    await request;
+    assert.equal(overlays().length, 1);
+    editor
+      .getBuffer()
+      .setPath(require("node:path").join(globalThis.createTempDirectory("intentions-"), "new.txt"));
+    await main.listManager.confirm(0);
+    assert.equal(overlays().length, 0);
+    assert.equal(selected.mock.callCount(), 0);
+  });
+
   it("shows and executes the action while the requested buffer stays unchanged", async (t) => {
     const selected = t.mock.fn();
     show();

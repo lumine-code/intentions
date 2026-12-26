@@ -202,6 +202,37 @@ describe("intentions", () => {
     assert.equal(selected.mock.callCount(), 0);
   });
 
+  it("bounds mounted rows and runs only the current action after jumping across a large list", async (t) => {
+    const selected = t.mock.fn();
+    const items = Array.from({ length: 10000 }, (_, i) => ({
+      title: `Quick fix ${i}`,
+      icon: "zap",
+      selected: () => selected(i),
+    }));
+    addProvider({ getIntentions: () => items });
+    const manager = mainModule.listManager;
+    await manager.show(editor);
+    const list = overlayItem(editor).querySelector("ol");
+    await waitForFrames(() => list.clientHeight > 0);
+    assert.equal(selectedTitle(editor), "Quick fix 0");
+    assert.ok(listTitles(editor).length < 100);
+    const retired = list.querySelectorAll(".intentions-title")[4];
+    lumine.commands.dispatch(editorView, "core:move-up");
+    assert.equal(selectedTitle(editor), "Quick fix 9999");
+    const selectedRow = list.querySelector("li.selected");
+    assert.equal(selectedRow.getAttribute("aria-posinset"), "10000");
+    assert.equal(selectedRow.getAttribute("aria-setsize"), "10000");
+    assert.ok(list.scrollTop > 0);
+    assert.ok(listTitles(editor).length < 100);
+    assert.equal(list.contains(retired), false);
+    retired.click();
+    assert.equal(selected.mock.callCount(), 0);
+    lumine.commands.dispatch(editorView, "core:confirm");
+    await microtasks();
+    assert.deepEqual(globalThis.callArgs(selected), [[9999]]);
+    assert.equal(overlayDecorations(editor).length, 0);
+  });
+
   async function showLongList(t) {
     const { ipcRenderer } = require("electron");
     const send = (event) => ipcRenderer.invoke("lumine:window", "sendInputEvent", event);
