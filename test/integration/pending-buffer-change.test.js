@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Intentions awaiting a provider while the buffer changes", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -6,12 +8,11 @@ describe("Intentions awaiting a provider while the buffer changes", () => {
 
   let editor, main, lease, finish, requested, request;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("intentions")).mainModule;
     editor = await lumine.workspace.open();
     editor.setText("original text");
@@ -21,12 +22,12 @@ describe("Intentions awaiting a provider while the buffer changes", () => {
     const answer = new Promise((resolve) => (finish = resolve));
     lease = lumine.packages.serviceHub.provide("intentions.list", "1.0.0", {
       getIntentions({ textEditor }) {
-        expect(textEditor).toBe(editor);
+        assert.equal(textEditor, editor);
         requested = true;
         return answer;
       },
     });
-    spyOn(main.listManager, "show").and.callThrough();
+    t.mock.method(main.listManager, "show");
   });
 
   afterEach(async () => {
@@ -44,8 +45,8 @@ describe("Intentions awaiting a provider while the buffer changes", () => {
 
   function show() {
     lumine.commands.dispatch(editor.getElement(), "intentions:show");
-    request = main.listManager.show.calls.mostRecent().returnValue;
-    expect(requested).toBe(true);
+    request = main.listManager.show.mock.calls.at(-1).result;
+    assert.equal(requested, true);
   }
 
   function overlays() {
@@ -57,11 +58,11 @@ describe("Intentions awaiting a provider while the buffer changes", () => {
   it("discards an action requested for text edited before the provider answers", async () => {
     show();
     editor.insertText(" changed");
-    expect(editor.getText()).toBe("ori changedginal text");
+    assert.equal(editor.getText(), "ori changedginal text");
     finish([{ title: "Old text action", selected() {} }]);
     await request;
-    expect(overlays().length).toBe(0);
-    expect(editor.getElement().classList.contains("intentions-active")).toBe(false);
+    assert.equal(overlays().length, 0);
+    assert.equal(editor.getElement().classList.contains("intentions-active"), false);
   });
 
   it("discards pending actions when None is selected and stops querying providers", async () => {
@@ -69,21 +70,21 @@ describe("Intentions awaiting a provider while the buffer changes", () => {
     editor.setGrammar(lumine.grammars.nullGrammar);
     finish([{ title: "Previous grammar", selected() {} }]);
     await request;
-    expect(overlays().length).toBe(0);
+    assert.equal(overlays().length, 0);
     requested = false;
     await main.listManager.show(editor);
-    expect(requested).toBe(false);
+    assert.equal(requested, false);
   });
 
-  it("shows and executes the action while the requested buffer stays unchanged", async () => {
-    const selected = jasmine.createSpy("selected");
+  it("shows and executes the action while the requested buffer stays unchanged", async (t) => {
+    const selected = t.mock.fn();
     show();
     finish([{ title: "Current text action", selected }]);
     await request;
-    expect(overlays().length).toBe(1);
-    expect(overlays()[0].getProperties().item.textContent).toContain("Current text action");
+    assert.equal(overlays().length, 1);
+    assert.ok(overlays()[0].getProperties().item.textContent.includes("Current text action"));
     lumine.commands.dispatch(editor.getElement(), "core:confirm");
-    expect(selected).toHaveBeenCalledTimes(1);
-    expect(overlays().length).toBe(0);
+    assert.equal(selected.mock.callCount(), 1);
+    assert.equal(overlays().length, 0);
   });
 });

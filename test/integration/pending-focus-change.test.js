@@ -1,7 +1,9 @@
-beforeEach(() => {
+const { beforeEach, describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+beforeEach((t) => {
   for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-    spyOn(lumine.shell, method).and.resolveTo();
-  spyOn(lumine.application, "openWindow").and.resolveTo();
+    t.mock.method(lumine.shell, method, async () => {});
+  t.mock.method(lumine.application, "openWindow", async () => {});
 });
 
 describe("Intentions awaiting a provider when focus leaves the editor", () => {
@@ -11,9 +13,8 @@ describe("Intentions awaiting a provider when focus leaves the editor", () => {
   });
 
   let editor, other, main, lease, finish, request, asked;
-  beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     if (lumine.packages.isPackageLoaded("intentions"))
       await lumine.packages.unloadPackage("intentions");
     main = (await lumine.packages.activatePackage("intentions")).mainModule;
@@ -29,12 +30,12 @@ describe("Intentions awaiting a provider when focus leaves the editor", () => {
     const answer = new Promise((resolve) => (finish = resolve));
     lease = lumine.packages.serviceHub.provide("intentions.list", "1.0.0", {
       getIntentions({ textEditor }) {
-        expect(textEditor).toBe(editor);
+        assert.equal(textEditor, editor);
         asked = true;
         return answer;
       },
     });
-    spyOn(main.listManager, "show").and.callThrough();
+    t.mock.method(main.listManager, "show");
   });
 
   afterEach(async () => {
@@ -51,8 +52,8 @@ describe("Intentions awaiting a provider when focus leaves the editor", () => {
 
   function show() {
     lumine.commands.dispatch(editor.getElement(), "intentions:show");
-    request = main.listManager.show.calls.mostRecent().returnValue;
-    expect(asked).toBe(true);
+    request = main.listManager.show.mock.calls.at(-1).result;
+    assert.equal(asked, true);
   }
   const overlays = () =>
     editor
@@ -65,21 +66,21 @@ describe("Intentions awaiting a provider when focus leaves the editor", () => {
     pane.activate();
     pane.activateItem(other);
     other.getElement().focus();
-    expect(other.getElement().contains(document.activeElement)).toBe(true);
-    expect(editor.getElement().contains(document.activeElement)).toBe(false);
+    assert.equal(other.getElement().contains(document.activeElement), true);
+    assert.equal(editor.getElement().contains(document.activeElement), false);
     finish([{ title: "Old focus action", selected() {} }]);
     await request;
-    expect(overlays().length).toBe(0);
-    expect(editor.getElement().classList.contains("intentions-active")).toBe(false);
+    assert.equal(overlays().length, 0);
+    assert.equal(editor.getElement().classList.contains("intentions-active"), false);
   });
 
   it("shows and executes the action while the editor keeps focus", async () => {
     show();
     finish([{ title: "Current action", selected: () => editor.insertText(" FIX") }]);
     await request;
-    expect(overlays().length).toBe(1);
+    assert.equal(overlays().length, 1);
     await lumine.commands.dispatch(editor.getElement(), "core:confirm");
-    expect(editor.getText()).toBe("owned FIX text");
-    expect(overlays().length).toBe(0);
+    assert.equal(editor.getText(), "owned FIX text");
+    assert.equal(overlays().length, 0);
   });
 });

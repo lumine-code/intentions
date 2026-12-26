@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 const { CompositeDisposable } = require("lumine");
 
@@ -22,11 +24,11 @@ describe("intentions request ownership across None", () => {
   beforeEach(async () => {
     const grammarPackage = await lumine.packages.activatePackage("language-text");
     await grammarPackage.resourceLoadPromise;
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
     editor.setText("source");
     grammar = editor.getGrammar();
-    const pack = await lumine.packages.activatePackage(path.join(__dirname, ".."));
+    const pack = await lumine.packages.activatePackage(path.join(__dirname, "../.."));
     main = pack.mainModule;
     manager = main.listManager;
     subscriptions = new CompositeDisposable();
@@ -38,53 +40,57 @@ describe("intentions request ownership across None", () => {
     for (const item of lumine.workspace.getTextEditors()) item.destroy();
   });
 
-  it("never asks a provider for initial None and offers actions again after restoring its grammar", async () => {
-    const analyze = jasmine.createSpy("analyze").and.callFake(() => {
+  it("never asks a provider for initial None and offers actions again after restoring its grammar", async (t) => {
+    const analyze = t.mock.fn(() => {
       editor.getText();
       return [action("fresh")];
     });
     register(analyze);
     editor.setGrammar(lumine.grammars.nullGrammar);
     await manager.show(editor);
-    expect(analyze).not.toHaveBeenCalled();
-    expect(manager.isActive()).toBeFalse();
+    assert.equal(analyze.mock.callCount(), 0);
+    assert.equal(manager.isActive(), false);
     editor.setGrammar(grammar);
     await manager.show(editor);
-    expect(titles()).toEqual(["fresh"]);
+    assert.deepEqual(titles(), ["fresh"]);
   });
 
-  it("resumes before an older provider resolves and rejects its late actions", async () => {
+  it("resumes before an older provider resolves and rejects its late actions", async (t) => {
     let finishPrevious;
     register(
-      jasmine
-        .createSpy("actions")
-        .and.returnValues(new Promise((resolve) => (finishPrevious = resolve)), [action("fresh")]),
+      t.mock.fn(
+        (
+          (values) => () =>
+            values.shift()
+        )([new Promise((resolve) => (finishPrevious = resolve)), [action("fresh")]]),
+      ),
     );
     const previous = manager.show(editor);
     editor.setGrammar(lumine.grammars.nullGrammar);
     editor.setGrammar(grammar);
     await manager.show(editor);
-    expect(titles()).toEqual(["fresh"]);
+    assert.deepEqual(titles(), ["fresh"]);
     finishPrevious([action("obsolete")]);
     await previous;
-    expect(titles()).toEqual(["fresh"]);
+    assert.deepEqual(titles(), ["fresh"]);
   });
 
-  it("does not invoke later providers after an earlier provider selects None", async () => {
+  it("does not invoke later providers after an earlier provider selects None", async (t) => {
     register(() => {
       editor.setGrammar(lumine.grammars.nullGrammar);
       return [action("obsolete")];
     });
-    const analyze = jasmine.createSpy("later source analysis");
+    const analyze = t.mock.fn();
     register(analyze);
     await manager.show(editor);
-    expect(analyze).not.toHaveBeenCalled();
-    expect(manager.isActive()).toBeFalse();
+    assert.equal(analyze.mock.callCount(), 0);
+    assert.equal(manager.isActive(), false);
   });
 
-  it("does not invoke providers if a scope getter selects None", async () => {
+  it("does not invoke providers if a scope getter selects None", async (t) => {
     let armed = false;
-    const analyze = jasmine.createSpy("analysis").and.returnValue([action("obsolete")]);
+    const returnValue = [action("obsolete")];
+    const analyze = t.mock.fn(() => returnValue);
     register(analyze, () => {
       if (armed) {
         armed = false;
@@ -94,14 +100,14 @@ describe("intentions request ownership across None", () => {
     });
     armed = true;
     await manager.show(editor);
-    expect(analyze).not.toHaveBeenCalled();
-    expect(manager.isActive()).toBeFalse();
+    assert.equal(analyze.mock.callCount(), 0);
+    assert.equal(manager.isActive(), false);
   });
 
-  it("cleans provisional decorations when None is selected while mounting", async () => {
+  it("cleans provisional decorations when None is selected while mounting", async (t) => {
     const decorate = editor.decorateMarker.bind(editor);
     let provisional;
-    spyOn(editor, "decorateMarker").and.callFake((marker, properties) => {
+    t.mock.method(editor, "decorateMarker", (marker, properties) => {
       const decoration = decorate(marker, properties);
       if (properties.class === "intentions-overlay") {
         provisional = marker;
@@ -111,8 +117,8 @@ describe("intentions request ownership across None", () => {
     });
     register(() => [action("obsolete")]);
     await manager.show(editor);
-    expect(manager.isActive()).toBeFalse();
-    expect(provisional.isDestroyed()).toBeTrue();
+    assert.equal(manager.isActive(), false);
+    assert.equal(provisional.isDestroyed(), true);
   });
 
   it("does not let a superseded editor hide a newer editor's actions", async () => {
@@ -128,10 +134,10 @@ describe("intentions request ownership across None", () => {
     await manager.show(other);
     editor.setGrammar(lumine.grammars.nullGrammar);
     await settle();
-    expect(manager.isActive()).toBeTrue();
-    expect(titles()).toEqual(["other editor"]);
+    assert.equal(manager.isActive(), true);
+    assert.deepEqual(titles(), ["other editor"]);
     finishPrevious([action("obsolete")]);
     await previous;
-    expect(titles()).toEqual(["other editor"]);
+    assert.deepEqual(titles(), ["other editor"]);
   });
 });

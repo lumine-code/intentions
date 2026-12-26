@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { CompositeDisposable, Disposable, Icon } = require("lumine");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 // Flushes pending microtasks so async provider chains settle without
 // advancing the fake clock.
@@ -42,7 +44,7 @@ describe("intentions", () => {
   let disposables;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     disposables = new CompositeDisposable();
 
     const pack = await lumine.packages.activatePackage(packageRoot);
@@ -73,18 +75,17 @@ describe("intentions", () => {
     return provider;
   }
 
-  it("does not offer editor code actions from an unrelated focused surface", async () => {
-    const actions = jasmine
-      .createSpy("menu code actions")
-      .and.resolveTo([{ title: "Menu fix", selected() {} }]);
+  it("does not offer editor code actions from an unrelated focused surface", async (t) => {
+    const response = [{ title: "Menu fix", selected() {} }];
+    const actions = t.mock.fn(async () => response);
     addProvider({ getIntentions: actions });
     const button = document.createElement("button");
     lumine.workspace.getElement().appendChild(button);
     try {
       button.focus();
       await lumine.commands.dispatch(button, "intentions:show");
-      expect(actions).not.toHaveBeenCalled();
-      expect(lumine.commands.canDispatch(button, "intentions:show")).toBe(false);
+      assert.equal(actions.mock.callCount(), 0);
+      assert.equal(lumine.commands.canDispatch(button, "intentions:show"), false);
     } finally {
       button.remove();
     }
@@ -104,12 +105,12 @@ describe("intentions", () => {
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
 
-    expect(overlayDecorations(editor).length).toBe(1);
-    expect(listTitles(editor)).toEqual(["High fix", "Middle fix", "Low fix"]);
-    expect(selectedTitle(editor)).toBe("High fix");
+    assert.equal(overlayDecorations(editor).length, 1);
+    assert.deepEqual(listTitles(editor), ["High fix", "Middle fix", "Low fix"]);
+    assert.equal(selectedTitle(editor), "High fix");
     // The icon renders as an octicon span in front of the title.
     const icon = overlayItem(editor).querySelector("li.selected .icon");
-    expect(icon.classList.contains("icon-zap")).toBe(true);
+    assert.equal(icon.classList.contains("icon-zap"), true);
     disposables.add(
       lumine.icons.addProvider(
         {
@@ -125,14 +126,16 @@ describe("intentions", () => {
         { priority: 100 },
       ),
     );
-    expect(icon.classList.contains("icon-flame")).toBe(true);
+    assert.equal(icon.classList.contains("icon-flame"), true);
     // The keymap scoping class is present while the list is open.
-    expect(editorView.classList.contains("intentions-active")).toBe(true);
+    assert.equal(editorView.classList.contains("intentions-active"), true);
   });
 
-  it("passes the editor and cursor position to matching providers only", async () => {
-    const matching = jasmine.createSpy("getIntentions").and.resolveTo([]);
-    const foreign = jasmine.createSpy("getIntentions").and.resolveTo([]);
+  it("passes the editor and cursor position to matching providers only", async (t) => {
+    const response = [];
+    const matching = t.mock.fn(async () => response);
+    const foreignActions = [];
+    const foreign = t.mock.fn(async () => foreignActions);
     addProvider({
       grammarScopes: () => [editor.getGrammar().scopeName],
       getIntentions: matching,
@@ -142,16 +145,16 @@ describe("intentions", () => {
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
 
-    expect(matching).toHaveBeenCalled();
-    const [{ textEditor, bufferPosition }] = matching.calls.mostRecent().args;
-    expect(textEditor).toBe(editor);
-    expect(bufferPosition.isEqual([0, 3])).toBe(true);
-    expect(foreign).not.toHaveBeenCalled();
+    assert.ok(matching.mock.callCount() > 0);
+    const [{ textEditor, bufferPosition }] = matching.mock.calls.at(-1).arguments;
+    assert.equal(textEditor, editor);
+    assert.equal(bufferPosition.isEqual([0, 3]), true);
+    assert.equal(foreign.mock.callCount(), 0);
   });
 
-  it("navigates with core:move-down/up and runs the selected intention on core:confirm", async () => {
-    const first = jasmine.createSpy("first").and.resolveTo();
-    const second = jasmine.createSpy("second").and.resolveTo();
+  it("navigates with core:move-down/up and runs the selected intention on core:confirm", async (t) => {
+    const first = t.mock.fn(async () => {});
+    const second = t.mock.fn(async () => {});
     addProvider({
       getIntentions: async () => [
         { title: "First", priority: 100, selected: first },
@@ -161,49 +164,48 @@ describe("intentions", () => {
 
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
-    expect(selectedTitle(editor)).toBe("First");
+    assert.equal(selectedTitle(editor), "First");
 
     lumine.commands.dispatch(editorView, "core:move-down");
-    expect(selectedTitle(editor)).toBe("Second");
+    assert.equal(selectedTitle(editor), "Second");
     lumine.commands.dispatch(editorView, "core:move-down");
-    expect(selectedTitle(editor)).toBe("First");
+    assert.equal(selectedTitle(editor), "First");
     lumine.commands.dispatch(editorView, "core:move-up");
-    expect(selectedTitle(editor)).toBe("Second");
+    assert.equal(selectedTitle(editor), "Second");
 
     lumine.commands.dispatch(editorView, "core:confirm");
     await microtasks();
-    expect(second).toHaveBeenCalled();
-    expect(first).not.toHaveBeenCalled();
-    expect(overlayDecorations(editor).length).toBe(0);
-    expect(editorView.classList.contains("intentions-active")).toBe(false);
+    assert.ok(second.mock.callCount() > 0);
+    assert.equal(first.mock.callCount(), 0);
+    assert.equal(overlayDecorations(editor).length, 0);
+    assert.equal(editorView.classList.contains("intentions-active"), false);
   });
 
-  it("closes on core:cancel without running any intention", async () => {
-    const selected = jasmine.createSpy("selected");
+  it("closes on core:cancel without running any intention", async (t) => {
+    const selected = t.mock.fn();
     addProvider({
       getIntentions: async () => [{ title: "Fix", priority: 1, selected }],
     });
 
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
-    expect(overlayDecorations(editor).length).toBe(1);
+    assert.equal(overlayDecorations(editor).length, 1);
 
     // The keymap routes escape to core:cancel while the list is open.
     const bindings = lumine.keymaps
       .findKeyBindings({ keystrokes: "escape", target: editorView })
       .map((binding) => binding.command);
-    expect(bindings).toContain("core:cancel");
+    assert.ok(bindings.includes("core:cancel"));
 
     lumine.commands.dispatch(editorView, "core:cancel");
-    expect(overlayDecorations(editor).length).toBe(0);
-    expect(selected).not.toHaveBeenCalled();
+    assert.equal(overlayDecorations(editor).length, 0);
+    assert.equal(selected.mock.callCount(), 0);
   });
 
-  async function showLongList() {
-    jasmine.useRealClock();
+  async function showLongList(t) {
     const { ipcRenderer } = require("electron");
     const send = (event) => ipcRenderer.invoke("lumine:window", "sendInputEvent", event);
-    const selected = jasmine.createSpy("action");
+    const selected = t.mock.fn();
     addProvider({
       getIntentions: () =>
         Array.from({ length: 60 }, (_, index) => ({
@@ -229,8 +231,8 @@ describe("intentions", () => {
     return { list, selected, send };
   }
 
-  it("keeps focus and selection while dragging and wheeling over the shared scrollbar", async () => {
-    const { list, selected, send } = await showLongList();
+  it("keeps focus and selection while dragging and wheeling over the shared scrollbar", async (t) => {
+    const { list, selected, send } = await showLongList(t);
     const overlay = overlayItem(editor);
     overlay.style.setProperty("--scrollbar-color-editor-hover", "rgb(10, 20, 30)");
     const selector =
@@ -248,8 +250,8 @@ describe("intentions", () => {
     try {
       await send({ type: "mouseMove", x, y });
       await waitForFrames(() => thumb.matches(":hover"), { frames: 30 });
-      expect(getComputedStyle(thumb).cursor).toBe("default");
-      expect(getComputedStyle(thumb).backgroundColor).toBe("rgb(10, 20, 30)");
+      assert.equal(getComputedStyle(thumb).cursor, "default");
+      assert.equal(getComputedStyle(thumb).backgroundColor, "rgb(10, 20, 30)");
       await send({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
       await send({ type: "mouseMove", x, y: y + 50, modifiers: ["leftButtonDown"] });
       await send({ type: "mouseUp", x, y: y + 50, button: "left", clickCount: 1 });
@@ -257,21 +259,21 @@ describe("intentions", () => {
       const top = list.scrollTop;
       await send({ type: "mouseWheel", x, y: y + 50, deltaX: 0, deltaY: -120 });
       await waitForFrames(() => list.scrollTop > top, { frames: 30 });
-      expect(editorView.getScrollTop()).toBe(0);
-      expect(document.activeElement).toBe(focused);
-      expect(selectedTitle(editor)).toBe("Fix 1");
-      expect(selected).not.toHaveBeenCalled();
+      assert.ok(editorView.getScrollTop() === 0);
+      assert.equal(document.activeElement, focused);
+      assert.equal(selectedTitle(editor), "Fix 1");
+      assert.equal(selected.mock.callCount(), 0);
       lumine.commands.dispatch(editorView, "core:cancel");
       await waitForFrames(() => !list.classList.contains("lumine-scrollport"), { frames: 30 });
-      expect(overlay.querySelector(".lumine-scrollbar-overlay")).toBeNull();
-      expect(list.classList.contains("lumine-scrollport")).toBeFalse();
+      assert.equal(overlay.querySelector(".lumine-scrollbar-overlay"), null);
+      assert.equal(list.classList.contains("lumine-scrollport"), false);
     } finally {
       await send({ type: "mouseMove", x: 1, y: 1 });
     }
   });
 
-  it("scrolls long action lists with the native wheel while Enter keeps the keyboard choice", async () => {
-    const { list, selected, send } = await showLongList();
+  it("scrolls long action lists with the native wheel while Enter keeps the keyboard choice", async (t) => {
+    const { list, selected, send } = await showLongList(t);
     const rect = list.children[3].getBoundingClientRect();
     const point = { x: Math.round(rect.left + 20), y: Math.round(rect.top + rect.height / 2) };
     const focused = document.activeElement;
@@ -279,36 +281,39 @@ describe("intentions", () => {
       await send({ type: "mouseMove", ...point });
       await waitForFrames(() => selectedTitle(editor) === "Fix 3", { frames: 30 });
       lumine.commands.dispatch(editorView, "core:move-down");
-      expect(selectedTitle(editor)).toBe("Fix 4");
-      const wheel = jasmine.createSpy("native wheel");
+      assert.equal(selectedTitle(editor), "Fix 4");
+      const wheel = t.mock.fn();
       list.addEventListener("wheel", wheel, { once: true });
       await send({ type: "mouseWheel", ...point, deltaX: 0, deltaY: -180 });
       await waitForFrames(
         () => list.scrollTop > 0 && list.hasAttribute("data-scroll-hover-muted"),
         { frames: 30 },
       );
-      expect(wheel.calls.mostRecent().args[0].isTrusted).toBeTrue();
-      expect(list.scrollTop).toBeGreaterThan(0);
+      assert.equal(wheel.mock.calls.at(-1).arguments[0].isTrusted, true);
+      assert.ok(list.scrollTop > 0);
       // Reaching the bottom must not hand the gesture to the editor either.
       list.scrollTop = list.scrollHeight;
       const boundary = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 180 });
       list.lastElementChild.dispatchEvent(boundary);
-      expect(boundary.defaultPrevented).toBeFalse();
-      expect(editorView.getScrollTop()).toBe(0);
-      expect(overlayItem(editor)).toBe(list.parentElement);
-      expect(selectedTitle(editor)).toBe("Fix 4");
-      expect(document.activeElement).toBe(focused);
+      assert.equal(boundary.defaultPrevented, false);
+      assert.ok(editorView.getScrollTop() === 0);
+      assert.equal(overlayItem(editor), list.parentElement);
+      assert.equal(selectedTitle(editor), "Fix 4");
+      assert.equal(document.activeElement, focused);
       await send({ type: "keyDown", keyCode: "Enter" });
       await send({ type: "keyUp", keyCode: "Enter" });
       await waitForFrames(() => !mainModule.listManager.isActive(), { frames: 30 });
-      expect(selected).toHaveBeenCalledOnceWith(4);
+      assert.deepEqual(
+        selected.mock.calls.map((call) => call.arguments),
+        [[4]],
+      );
     } finally {
       await send({ type: "mouseMove", x: 1, y: 1 });
     }
   });
 
-  it("allows explicit clicks but ignores retargeted mouse movement and touch drags", async () => {
-    const selected = jasmine.createSpy("action");
+  it("allows explicit clicks but ignores retargeted mouse movement and touch drags", async (t) => {
+    const selected = t.mock.fn();
     addProvider({
       getIntentions: () => [
         { title: "First", selected() {} },
@@ -318,7 +323,7 @@ describe("intentions", () => {
     await mainModule.listManager.show(editor);
     const list = overlayItem(editor).querySelector("ol");
     const next = list.children[1];
-    const reveal = spyOn(next, "scrollIntoView");
+    const reveal = t.mock.method(next, "scrollIntoView", () => {});
     const move = (pointerType) =>
       next.dispatchEvent(
         new PointerEvent("pointermove", {
@@ -331,21 +336,21 @@ describe("intentions", () => {
     list.setAttribute("data-scroll-hover-muted", "");
     next.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
     move("mouse");
-    expect(selectedTitle(editor)).toBe("First");
+    assert.equal(selectedTitle(editor), "First");
     list.removeAttribute("data-scroll-hover-muted");
     move("touch");
-    expect(selectedTitle(editor)).toBe("First");
+    assert.equal(selectedTitle(editor), "First");
     move("mouse");
-    expect(selectedTitle(editor)).toBe("Next");
-    expect(reveal).not.toHaveBeenCalled();
+    assert.equal(selectedTitle(editor), "Next");
+    assert.equal(reveal.mock.callCount(), 0);
     lumine.commands.dispatch(editorView, "core:move-up");
     list.setAttribute("data-scroll-hover-muted", "");
     next.click();
-    expect(selected).toHaveBeenCalledTimes(1);
+    assert.equal(selected.mock.callCount(), 1);
   });
 
-  it("runs an intention on click without moving focus out of the editor", async () => {
-    const selected = jasmine.createSpy("selected");
+  it("runs an intention on click without moving focus out of the editor", async (t) => {
+    const selected = t.mock.fn();
     addProvider({
       getIntentions: async () => [
         { title: "First", priority: 100, selected() {} },
@@ -359,12 +364,12 @@ describe("intentions", () => {
     const rows = overlayItem(editor).querySelectorAll("li");
     const mousedown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     rows[1].dispatchEvent(mousedown);
-    expect(mousedown.defaultPrevented).toBe(true);
+    assert.equal(mousedown.defaultPrevented, true);
     rows[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await microtasks();
 
-    expect(selected).toHaveBeenCalled();
-    expect(overlayDecorations(editor).length).toBe(0);
+    assert.ok(selected.mock.callCount() > 0);
+    assert.equal(overlayDecorations(editor).length, 0);
   });
 
   it("shows no overlay and a notification when no provider has intentions", async () => {
@@ -373,14 +378,14 @@ describe("intentions", () => {
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
 
-    expect(overlayDecorations(editor).length).toBe(0);
-    expect(editorView.classList.contains("intentions-active")).toBe(false);
+    assert.equal(overlayDecorations(editor).length, 0);
+    assert.equal(editorView.classList.contains("intentions-active"), false);
     const messages = lumine.notifications.getNotifications().map((n) => n.getMessage());
-    expect(messages).toContain("No intentions available at the cursor position.");
+    assert.ok(messages.includes("No intentions available at the cursor position."));
   });
 
-  it("survives a failing provider and still shows the healthy one", async () => {
-    spyOn(console, "error");
+  it("survives a failing provider and still shows the healthy one", async (t) => {
+    t.mock.method(console, "error", () => {});
     addProvider({ getIntentions: async () => Promise.reject(new Error("boom")) });
     addProvider({
       getIntentions: async () => [{ title: "Healthy", priority: 1, selected() {} }],
@@ -389,8 +394,8 @@ describe("intentions", () => {
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
 
-    expect(listTitles(editor)).toEqual(["Healthy"]);
-    expect(console.error).toHaveBeenCalled();
+    assert.deepEqual(listTitles(editor), ["Healthy"]);
+    assert.ok(console.error.mock.callCount() > 0);
   });
 
   it("re-invoking while open closes the current list before showing a fresh one", async () => {
@@ -401,12 +406,12 @@ describe("intentions", () => {
 
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
-    expect(listTitles(editor)).toEqual(["Round 1"]);
+    assert.deepEqual(listTitles(editor), ["Round 1"]);
 
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
-    expect(overlayDecorations(editor).length).toBe(1);
-    expect(listTitles(editor)).toEqual(["Round 2"]);
+    assert.equal(overlayDecorations(editor).length, 1);
+    assert.deepEqual(listTitles(editor), ["Round 2"]);
   });
 
   it("ignores a provider that answers after the list is cancelled", async () => {
@@ -419,8 +424,8 @@ describe("intentions", () => {
     resolve([{ title: "Late fix", selected() {} }]);
     await show;
 
-    expect(overlayDecorations(editor).length).toBe(0);
-    expect(editorView.classList.contains("intentions-active")).toBe(false);
+    assert.equal(overlayDecorations(editor).length, 0);
+    assert.equal(editorView.classList.contains("intentions-active"), false);
   });
 
   it("ignores a provider that answers after package deactivation", async () => {
@@ -433,24 +438,24 @@ describe("intentions", () => {
     resolve([{ title: "Late fix", selected() {} }]);
     await show;
 
-    expect(manager.isActive()).toBe(false);
-    expect(overlayDecorations(editor).length).toBe(0);
-    expect(editorView.classList.contains("intentions-active")).toBe(false);
+    assert.equal(manager.isActive(), false);
+    assert.equal(overlayDecorations(editor).length, 0);
+    assert.equal(editorView.classList.contains("intentions-active"), false);
   });
 
-  it("ignores a provider that answers after its editor is destroyed", async () => {
+  it("ignores a provider that answers after its editor is destroyed", async (t) => {
     let resolve;
     addProvider({ getIntentions: () => new Promise((done) => (resolve = done)) });
     const manager = mainModule.listManager;
-    const mount = spyOn(manager, "mount").and.callThrough();
+    const mount = t.mock.method(manager, "mount");
     const show = manager.show(editor);
 
     editor.destroy();
     resolve([{ title: "Late fix", selected() {} }]);
     await show;
 
-    expect(mount).not.toHaveBeenCalled();
-    expect(manager.isActive()).toBe(false);
+    assert.equal(mount.mock.callCount(), 0);
+    assert.equal(manager.isActive(), false);
   });
 
   it("keeps the newest request when an earlier provider answer arrives last", async () => {
@@ -468,8 +473,8 @@ describe("intentions", () => {
     resolve([{ title: "Old fix", selected() {} }]);
     await first;
 
-    expect(listTitles(editor)).toEqual(["Current fix"]);
-    expect(overlayDecorations(editor).length).toBe(1);
+    assert.deepEqual(listTitles(editor), ["Current fix"]);
+    assert.equal(overlayDecorations(editor).length, 1);
   });
 
   it("closes when the buffer is edited", async () => {
@@ -479,15 +484,15 @@ describe("intentions", () => {
 
     lumine.commands.dispatch(editorView, "intentions:show");
     await microtasks();
-    expect(overlayDecorations(editor).length).toBe(1);
+    assert.equal(overlayDecorations(editor).length, 1);
 
     editor.insertText("x");
     await microtasks();
-    expect(overlayDecorations(editor).length).toBe(0);
+    assert.equal(overlayDecorations(editor).length, 0);
   });
 
   it("registers no highlight provider surface", () => {
-    expect(mainModule.consumeHighlightProviders).toBeUndefined();
-    expect(mainModule.listManager.highlightRegistry).toBeUndefined();
+    assert.equal(mainModule.consumeHighlightProviders, undefined);
+    assert.equal(mainModule.listManager.highlightRegistry, undefined);
   });
 });

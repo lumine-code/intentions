@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("intentions application menu document context", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -5,14 +7,13 @@ describe("intentions application menu document context", () => {
   });
 
   let main, first, second, extra, button, cell, notebook, lease, lookup;
-  beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
 
     main = (await lumine.packages.activatePackage("intentions")).mainModule;
     first = await lumine.workspace.open();
     first.setText("first symbol");
-    lookup = spyOn(main.listManager, "show").and.resolveTo();
+    lookup = t.mock.method(main.listManager, "show", async () => {});
     lease = main.consumeIntentionsList({ grammarScopes: ["*"], getIntentions: async () => [] });
   });
   afterEach(async () => {
@@ -40,13 +41,13 @@ describe("intentions application menu document context", () => {
     extra.getElement().appendChild(button);
     lumine.workspace.paneForItem(first).activate();
     button.focus();
-    expect(lumine.workspace.resolveCommandContext(button).embeddedEditor).toBe(second);
-    expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+    assert.equal(lumine.workspace.resolveCommandContext(button).embeddedEditor, second);
+    assert.equal(lumine.workspace.getActiveTextEditor(), first);
     await lumine.commands.dispatch(button, "intentions:show");
-    expect(lookup).not.toHaveBeenCalled();
-    expect(lumine.commands.canDispatch(button, "intentions:show")).toBe(false);
+    assert.equal(lookup.mock.callCount(), 0);
+    assert.equal(lumine.commands.canDispatch(button, "intentions:show"), false);
     await lumine.commands.dispatch(second.element, "intentions:show");
-    expect(lookup.calls.mostRecent().args[0]).toBe(second);
+    assert.equal(lookup.mock.calls.at(-1).arguments[0], second);
   });
   it("uses the embedded document editor when a notebook owns the active pane item", async () => {
     cell = lumine.workspace.buildTextEditor();
@@ -62,13 +63,13 @@ describe("intentions application menu document context", () => {
     button = document.createElement("button");
     element.appendChild(button);
     button.focus();
-    expect(lumine.workspace.getActiveTextEditor()).toBeUndefined();
-    expect(lumine.workspace.resolveCommandContext(button).embeddedEditor).toBe(cell);
+    assert.equal(lumine.workspace.getActiveTextEditor(), undefined);
+    assert.equal(lumine.workspace.resolveCommandContext(button).embeddedEditor, cell);
     await lumine.commands.dispatch(button, "intentions:show");
-    expect(lookup).not.toHaveBeenCalled();
+    assert.equal(lookup.mock.callCount(), 0);
     element.appendChild(cell.element);
     await lumine.commands.dispatch(cell.element, "intentions:show");
-    expect(lookup.calls.mostRecent().args[0]).toBe(cell);
+    assert.equal(lookup.mock.calls.at(-1).arguments[0], cell);
   });
   it("does nothing in an empty auxiliary window while the main window still has an editor", async () => {
     extra = await lumine.workspace.openEditorWindow({ show: false });
@@ -77,11 +78,11 @@ describe("intentions application menu document context", () => {
     lumine.workspace.paneForItem(first).activate();
     button.focus();
     const context = lumine.workspace.resolveCommandContext(button);
-    expect(context.window).toBe(extra);
-    expect(context.embeddedEditor).toBeUndefined();
-    expect(context.editor).toBeUndefined();
-    expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+    assert.equal(context.window, extra);
+    assert.equal(context.embeddedEditor, undefined);
+    assert.equal(context.editor, undefined);
+    assert.equal(lumine.workspace.getActiveTextEditor(), first);
     await lumine.commands.dispatch(button, "intentions:show");
-    expect(lookup).not.toHaveBeenCalled();
+    assert.equal(lookup.mock.callCount(), 0);
   });
 });

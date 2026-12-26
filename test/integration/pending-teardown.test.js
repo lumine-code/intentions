@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 describe("Intentions pending request teardown", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -14,31 +17,37 @@ describe("Intentions pending request teardown", () => {
     editor?.destroy();
   });
 
-  it("releases document listeners when the package retires before a provider answers", async () => {
+  it("releases document listeners when the package retires before a provider answers", async (t) => {
     const main = (await lumine.packages.activatePackage("intentions")).mainModule;
     editor = await lumine.workspace.open();
     const view = editor.getElement();
     const buffer = editor.getBuffer();
     const subscribe = buffer.onDidChangeText.bind(buffer);
     let changes;
-    spyOn(buffer, "onDidChangeText").and.callFake((callback) => {
+    t.mock.method(buffer, "onDidChangeText", (callback) => {
       changes = subscribe(callback);
-      spyOn(changes, "dispose").and.callThrough();
+      t.mock.method(changes, "dispose");
       return changes;
     });
-    const added = spyOn(view, "addEventListener").and.callThrough();
-    const removed = spyOn(view, "removeEventListener").and.callThrough();
+    const added = t.mock.method(view, "addEventListener");
+    const removed = t.mock.method(view, "removeEventListener");
     lease = lumine.packages.serviceHub.provide("intentions.list", "1.0.0", {
       getIntentions: () => new Promise((resolve) => (finish = resolve)),
     });
     showing = main.listManager.show(editor);
-    const focusListener = added.calls.allArgs().find(([name]) => name === "focusout")[1];
+    const focusListener = added.mock.calls
+      .map((call) => call.arguments)
+      .find(([name]) => name === "focusout")[1];
 
     await lumine.packages.deactivatePackage("intentions");
 
-    expect(changes.dispose).toHaveBeenCalled();
-    expect(removed).toHaveBeenCalledWith("focusout", focusListener);
-    expect(view.classList.contains("intentions-active")).toBe(false);
+    assert.ok(changes.dispose.mock.callCount() > 0);
+    assert.ok(
+      removed.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, ["focusout", focusListener]),
+      ),
+    );
+    assert.equal(view.classList.contains("intentions-active"), false);
     finish([]);
     await showing;
   });
