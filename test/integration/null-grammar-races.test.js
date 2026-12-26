@@ -59,10 +59,10 @@ describe("intentions request ownership across None", () => {
     let finishPrevious;
     register(
       t.mock.fn(
-        (
-          (values) => () =>
-            values.shift()
-        )([new Promise((resolve) => (finishPrevious = resolve)), [action("fresh")]]),
+        globalThis.mockResult.sequence([
+          new Promise((resolve) => (finishPrevious = resolve)),
+          [action("fresh")],
+        ]),
       ),
     );
     const previous = manager.show(editor);
