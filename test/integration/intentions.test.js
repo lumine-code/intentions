@@ -259,7 +259,7 @@ describe("intentions", () => {
       const top = list.scrollTop;
       await send({ type: "mouseWheel", x, y: y + 50, deltaX: 0, deltaY: -120 });
       await waitForFrames(() => list.scrollTop > top, { frames: 30 });
-      assert.ok(editorView.getScrollTop() === 0);
+      assert.equal(editorView.getScrollTop(), 0);
       assert.equal(document.activeElement, focused);
       assert.equal(selectedTitle(editor), "Fix 1");
       assert.equal(selected.mock.callCount(), 0);
@@ -296,17 +296,14 @@ describe("intentions", () => {
       const boundary = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 180 });
       list.lastElementChild.dispatchEvent(boundary);
       assert.equal(boundary.defaultPrevented, false);
-      assert.ok(editorView.getScrollTop() === 0);
+      assert.equal(editorView.getScrollTop(), 0);
       assert.equal(overlayItem(editor), list.parentElement);
       assert.equal(selectedTitle(editor), "Fix 4");
       assert.equal(document.activeElement, focused);
       await send({ type: "keyDown", keyCode: "Enter" });
       await send({ type: "keyUp", keyCode: "Enter" });
       await waitForFrames(() => !mainModule.listManager.isActive(), { frames: 30 });
-      assert.deepEqual(
-        selected.mock.calls.map((call) => call.arguments),
-        [[4]],
-      );
+      assert.deepEqual(globalThis.callArgs(selected), [[4]]);
     } finally {
       await send({ type: "mouseMove", x: 1, y: 1 });
     }

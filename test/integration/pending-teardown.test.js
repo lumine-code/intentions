@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 describe("Intentions pending request teardown", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -35,18 +34,12 @@ describe("Intentions pending request teardown", () => {
       getIntentions: () => new Promise((resolve) => (finish = resolve)),
     });
     showing = main.listManager.show(editor);
-    const focusListener = added.mock.calls
-      .map((call) => call.arguments)
-      .find(([name]) => name === "focusout")[1];
+    const focusListener = globalThis.callArgs(added).find(([name]) => name === "focusout")[1];
 
     await lumine.packages.deactivatePackage("intentions");
 
     assert.ok(changes.dispose.mock.callCount() > 0);
-    assert.ok(
-      removed.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["focusout", focusListener]),
-      ),
-    );
+    globalThis.assertCalledWith(removed, "focusout", focusListener);
     assert.equal(view.classList.contains("intentions-active"), false);
     finish([]);
     await showing;
