@@ -12,8 +12,13 @@
   margin: 0;
   max-height: 315px;
   overflow-y: auto;
-  overscroll-behavior-y: contain;
   overflow-x: hidden;
+}
+
+/* The editor can take the wheel over a fitting list. A long menu keeps
+   the same gesture, including a reversal after reaching either edge. */
+.intentions-list ol.list-group[data-lumine-scrollable~="y"] {
+  overscroll-behavior-y: contain;
 }
 
 .intentions-list ol.list-group li {

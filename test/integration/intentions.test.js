@@ -233,13 +233,13 @@ describe("intentions", () => {
     assert.equal(overlayDecorations(editor).length, 0);
   });
 
-  async function showLongList(t) {
+  async function showActionList(t, count = 60) {
     const { ipcRenderer } = require("electron");
     const send = (event) => ipcRenderer.invoke("lumine:window", "sendInputEvent", event);
     const selected = t.mock.fn();
     addProvider({
       getIntentions: () =>
-        Array.from({ length: 60 }, (_, index) => ({
+        Array.from({ length: count }, (_, index) => ({
           title: `Fix ${index}`,
           selected: () => selected(index),
         })),
@@ -258,12 +258,15 @@ describe("intentions", () => {
     await waitForFrames(() => editorView.getScrollHeight() > editorView.clientHeight);
     await mainModule.listManager.show(editor);
     const list = overlayItem(editor).querySelector("ol");
-    await waitForFrames(() => list.clientHeight > 0 && list.scrollHeight > list.clientHeight);
+    await waitForFrames(
+      () => list.clientHeight > 0 && list.classList.contains("lumine-scrollport"),
+    );
+    assert.equal(list.scrollHeight > list.clientHeight, count === 60);
     return { list, selected, send };
   }
 
   it("keeps focus and selection while dragging and wheeling over the shared scrollbar", async (t) => {
-    const { list, selected, send } = await showLongList(t);
+    const { list, selected, send } = await showActionList(t);
     const overlay = overlayItem(editor);
     overlay.style.setProperty("--scrollbar-color-editor-hover", "rgb(10, 20, 30)");
     const selector =
@@ -303,8 +306,41 @@ describe("intentions", () => {
     }
   });
 
+  for (const trusted of [false, true]) {
+    it(`forwards a ${trusted ? "native" : "synthetic"} wheel over a fitting list to its editor`, async (t) => {
+      const { list, selected, send } = await showActionList(t, 2);
+      assert.equal(getComputedStyle(list).overscrollBehaviorY, "auto");
+      const focused = document.activeElement;
+      const before = editorView.getScrollTop();
+      if (trusted) {
+        const rect = list.firstElementChild.getBoundingClientRect();
+        const point = { x: Math.round(rect.left + 20), y: Math.round(rect.top + rect.height / 2) };
+        await send({ type: "mouseMove", ...point });
+        await send({ type: "mouseWheel", ...point, deltaX: 0, deltaY: -120, canScroll: true });
+      } else {
+        list.firstElementChild.dispatchEvent(
+          new WheelEvent("wheel", {
+            bubbles: true,
+            cancelable: true,
+            deltaY: 120,
+          }),
+        );
+      }
+      await waitForFrames(() => editorView.getScrollTop() > before, { frames: 30 });
+      assert.equal(list.scrollTop, 0);
+      assert.equal(overlayItem(editor), null);
+      assert.equal(document.activeElement, focused);
+      assert.equal(selected.mock.callCount(), 0);
+    });
+  }
+
   it("scrolls long action lists with the native wheel while Enter keeps the keyboard choice", async (t) => {
-    const { list, selected, send } = await showLongList(t);
+    const media = window.matchMedia.bind(window);
+    const preference = Object.assign(new EventTarget(), { matches: false });
+    t.mock.method(window, "matchMedia", (query) =>
+      query === "(prefers-reduced-motion: reduce)" ? preference : media(query),
+    );
+    const { list, selected, send } = await showActionList(t);
     const rect = list.children[3].getBoundingClientRect();
     const point = { x: Math.round(rect.left + 20), y: Math.round(rect.top + rect.height / 2) };
     const focused = document.activeElement;
@@ -314,19 +350,24 @@ describe("intentions", () => {
       lumine.commands.dispatch(editorView, "core:move-down");
       assert.equal(selectedTitle(editor), "Fix 4");
       const wheel = t.mock.fn();
-      list.addEventListener("wheel", wheel, { once: true });
+      list.addEventListener("wheel", wheel, { once: true, passive: true });
       await send({ type: "mouseWheel", ...point, deltaX: 0, deltaY: -180 });
       await waitForFrames(
         () => list.scrollTop > 0 && list.hasAttribute("data-scroll-hover-muted"),
         { frames: 30 },
       );
-      assert.equal(wheel.mock.calls.at(-1).arguments[0].isTrusted, true);
+      const input = wheel.mock.calls.at(-1).arguments[0];
+      assert.equal(input.isTrusted, true);
+      assert.equal(input.defaultPrevented, false);
+      assert.equal(getComputedStyle(list).overscrollBehaviorY, "contain");
       assert.ok(list.scrollTop > 0);
       // Reaching the bottom must not hand the gesture to the editor either.
       list.scrollTop = list.scrollHeight;
       const boundary = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 180 });
       list.lastElementChild.dispatchEvent(boundary);
-      assert.equal(boundary.defaultPrevented, false);
+      // The forwarded pulse has no browser scroll action. Core consumes
+      // it at the CSS boundary so an ancestor cannot replay it.
+      assert.equal(boundary.defaultPrevented, true);
       assert.equal(editorView.getScrollTop(), 0);
       assert.equal(overlayItem(editor), list.parentElement);
       assert.equal(selectedTitle(editor), "Fix 4");
